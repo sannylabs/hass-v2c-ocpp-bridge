@@ -482,12 +482,17 @@ class OcppBridge:
 
     def _boot_payload(self) -> dict[str, Any]:
         boot: dict[str, Any] = {"charge_point_vendor": "V2C", "charge_point_model": "Trydan"}
-        entity = er.async_get(self.hass).async_get(self._entities["energy"])
-        if entity and entity.device_id and (device := dr.async_get(self.hass).async_get(entity.device_id)):
-            boot["charge_point_vendor"] = device.manufacturer or "V2C"
-            boot["charge_point_model"] = device.model or "Trydan"
-            if device.sw_version:
-                boot["firmware_version"] = device.sw_version
+        # A source may be a template or helper entity with no device, so take
+        # the first one that has a device.
+        entities, devices = er.async_get(self.hass), dr.async_get(self.hass)
+        for key in ("energy", "connected", "charging", "power"):
+            entity = entities.async_get(self._entities[key])
+            if entity and entity.device_id and (device := devices.async_get(entity.device_id)):
+                boot["charge_point_vendor"] = device.manufacturer or "V2C"
+                boot["charge_point_model"] = device.model or "Trydan"
+                if device.sw_version:
+                    boot["firmware_version"] = device.sw_version
+                break
         if serial := self.entry.data.get(CONF_SERIAL):
             boot["charge_point_serial_number"] = serial
         return boot

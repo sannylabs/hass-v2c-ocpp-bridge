@@ -14,7 +14,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from custom_components.ocpp_bridge.const import DOMAIN, ISSUE_OFFLINE
@@ -429,4 +429,32 @@ async def test_options_work_while_not_loaded(
     await hass.async_block_till_done()
     assert entry.runtime_data.register.value_wh == 1239300
     assert len(entry.runtime_data.outbox) == 0
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_charger_identity_from_a_source_with_a_device(
+    hass: HomeAssistant, enable_custom_integrations: None, csms: Csms
+) -> None:
+    """The energy source may be a template sensor: it has no device to name the charger."""
+    owner = MockConfigEntry(domain="other_charger")
+    owner.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=owner.entry_id,
+        identifiers={("other_charger", "1")},
+        manufacturer="Acme",
+        model="Wallbox",
+        sw_version="1.2.3",
+    )
+    er.async_get(hass).async_get_or_create(
+        "binary_sensor",
+        "other_charger",
+        "connected",
+        suggested_object_id=CONNECTED.split(".")[1],
+        device_id=device.id,
+    )
+    set_source(hass, connected=False)
+    entry = await setup_bridge(hass, csms)
+    boot = csms.of("BootNotification")[0]
+    assert (boot["charge_point_vendor"], boot["charge_point_model"]) == ("Acme", "Wallbox")
+    assert boot["firmware_version"] == "1.2.3"
     assert await hass.config_entries.async_unload(entry.entry_id)
